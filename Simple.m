@@ -74,6 +74,13 @@ p         = p - pegOffset;                       % pegged pressure, all cycles
 Meanp     = mean(p,2);
 fprintf('Pegging to %.3f bar: sensor offset %+.2f bar (std %.2f bar over cycles)\n', ...
     pIntake/bara, mean(pegOffset)/bara, std(pegOffset)/bara);
+%% Start of injection from the injector signal (fdaq column 3)
+if contains(fname,'_fdaq')
+    inj   = reshape(dataIn(:,3),[],Ncycles);  % injector signal, one column per cycle
+    injm  = mean(inj,2);                      % average over all cycles
+    CaSOI = MeanCa(find(injm > 0.5*max(injm),1));   % first angle above 50% of the peak
+    fprintf('Start of injection from injector signal: %.1f deg\n', CaSOI);
+end
 %% Plotting 
 f1=figure(1);
 set(f1,'Position',[ 200 800 1200 400]);             % Just a size I like. Your choice
@@ -118,7 +125,11 @@ title('Crank angle vs. Volume');
 %% ===================== Engine and fuel results =====================
 % --- Inputs (change per experiment)
 RPM        = 1500;      % engine speed [rpm]
-mdot_fuel  = NaN;       % measured fuel mass flow [kg/s]; NaN = estimate from heat release
+if ~isempty(slow)
+    mdot_fuel = mean(slow(2:end,1))*g/s;   % slowdaq column 1: fuel mass flow [g/s] -> [kg/s]
+else
+    mdot_fuel = NaN;                       % no slowdaq: estimate from heat release
+end;       % measured fuel mass flow [kg/s]; NaN = estimate from heat release
 gammaC     = 1.35;      % constant ratio of specific heats (first estimate)
 
 % --- Volume and mean cycle
