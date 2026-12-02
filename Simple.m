@@ -37,7 +37,7 @@ CaSOI = -3.2;
 % for the given Cyl geometry. If you can do that you can create pV-diagrams
 %% Fuel and data file
 Fuel     = FuelMix();                                   % edit the table in Functions/FuelMix.m
-FullName = fullfile('Data','ExampleDataSet.txt');       % measurement file for this fuel
+FullName = fullfile('Data/measurement/diesel/Group 15/Group 15/20261124_0000005_diesel_16_3_0_1500_fdaq.txt');       % measurement file for this fuel
 dataIn          = table2array(readtable(FullName));
 [Nrows,Ncols]   = size(dataIn);                    % Determine size of array
 NdatapointsperCycle = 720/0.2;                     % Nrows is a multitude of NdatapointsperCycle
@@ -46,6 +46,34 @@ Ca              = reshape(dataIn(:,1),[],Ncycles); % Both p and Ca are now matri
 MeanCa          = mean(Ca,2);
 p               = reshape(dataIn(:,2),[],Ncycles)*bara; % type 'help reshape' in the command window if you want to know what it does (reshape is a Matlab buit-in command
 Meanp           = mean(p,2);
+%% Pegging (piezo sensor drift, Project Handbook App. A2)
+% A piezo sensor drifts, so the absolute level of p is unknown and differs per
+% file (-0.7 to +2.9 bar at BDC in our measurements). Each cycle is shifted so
+% that p around BDC (-180 deg, +/- 5 deg) equals the intake pressure. The
+% intake pressure is taken from the matching slowdaq file (column 4, bar);
+% without a slowdaq file (e.g. ExampleDataSet.txt) 1.013 bar is used.
+[fdir,fname] = fileparts(FullName);
+slow = [];
+if contains(fname,'_fdaq')
+    slowBase = fullfile(fdir,strrep(fname,'_fdaq','_sdaq'));
+    if isfile([slowBase '.txt'])
+        slow = readmatrix([slowBase '.txt'],'FileType','text');
+    elseif isfile([slowBase '.mat'])
+        S = load([slowBase '.mat']); slow = S.data;
+    end
+end
+if ~isempty(slow)
+    pIntake = mean(slow(2:end,4))*bara;          % row 1 is a start-up sample
+else
+    pIntake = 1.01325*bara;
+    warning('No slowdaq file found: pegging to 1.013 bar.');
+end
+iBDC      = abs(MeanCa + 180) <= 5;              % BDC window
+pegOffset = mean(p(iBDC,:),1) - pIntake;         % sensor offset per cycle [Pa]
+p         = p - pegOffset;                       % pegged pressure, all cycles
+Meanp     = mean(p,2);
+fprintf('Pegging to %.3f bar: sensor offset %+.2f bar (std %.2f bar over cycles)\n', ...
+    pIntake/bara, mean(pegOffset)/bara, std(pegOffset)/bara);
 %% Plotting 
 f1=figure(1);
 set(f1,'Position',[ 200 800 1200 400]);             % Just a size I like. Your choice
