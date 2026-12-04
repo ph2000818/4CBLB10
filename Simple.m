@@ -81,14 +81,26 @@ if contains(fname,'_fdaq')
     CaSOI = MeanCa(find(injm > 0.5*max(injm),1));   % first angle above 50% of the peak
     fprintf('Start of injection from injector signal: %.1f deg\n', CaSOI);
 end
+%% Reject outlier cycles (e.g. misfires)
+Wraw = trapz(CylinderVolume(MeanCa,Cyl),p);                % work per cycle [J]
+keep = abs(Wraw - mean(Wraw)) < 3*std(Wraw);
+fprintf('Removed %d of %d cycles (work more than 3 std from the mean)\n',sum(~keep),Ncycles);
+p = p(:,keep); Ca = Ca(:,keep); Ncycles = sum(keep);
+Meanp = mean(p,2);
+%% Clean cycle for plotting
+ps      = smoothdata(p,'sgolay',21);      % filter every cycle (works column by column)
+pMeanF  = mean(ps,2);                     % filtered mean cycle
+pSD     = std(ps,0,2);                    % cycle-to-cycle spread
+
 %% Plotting 
 f1=figure(1);
 set(f1,'Position',[ 200 800 1200 400]);             % Just a size I like. Your choice
-pp = plot(MeanCa,Meanp/bara,'LineWidth',1);                 % Plots the whole matrix
 xlabel('Ca');ylabel('p [bar]');                     % Always add axis labels
-xlim([-360 360]);ylim([0 50]);                      % Matter of taste
+xlim([-360 360]);ylim([0 90]);                      % Matter of taste
 iselect = 10;                                    % Plot cycle 10 again in the same plot to emphasize it. Just to show how to access individual cycles.
-line(Ca(:,iselect),p(:,iselect)/bara,'LineWidth',2,'Color','r');
+fill([MeanCa; flipud(MeanCa)],[pMeanF-pSD; flipud(pMeanF+pSD)]/bara,[169 169 201]/255, ...
+     'EdgeColor','none','FaceAlpha',0.6); hold on
+plot(MeanCa,pMeanF/bara,'Color',[16 16 115]/255,'LineWidth',2);
 YLIM = ylim;
 % Add some extras to the plot
 line([CaIVC CaIVC],YLIM,'LineWidth',1,'Color','b'); % Plot a vertical line at IVC. Just for reference not a particular reason.
@@ -96,31 +108,28 @@ line([CaEVO CaEVO],YLIM,'LineWidth',1,'Color','r'); % Plot a vertical line at EV
 set(gca,'XTick',[-360:60:360],'XGrid','on','YGrid','on');        % I like specific axis labels. Matter of taste
 title('All cycles in one plot.')
 
-%% pV-diagram
-V = CylinderVolume(Ca(:,iselect),Cyl);
+%% pV-diagram (mean of all kept cycles, filtered)
+V = CylinderVolume(MeanCa,Cyl);
 f2 = figure(2);
-set(f2,'Position',[ 200 400 600 800]);              % Just a size I like. Your choice
+set(f2,'Position',[ 200 400 600 800]);
 subplot(2,1,1)
-plot(V/dm^3,p(:,iselect)/bara);
-xlabel('V [dm^3]');ylabel('p [bar]');               % Always add axis labels
-xlim([0 0.8]);ylim([0.5 50]);                      % Matter of taste
-set(gca,'XTick',[0:0.1:0.8],'XGrid','on','YGrid','on');        % I like specific axis labels. Matter of taste
-title({'pV-diagram, cycle 10'})
+plot(V/dm^3,pMeanF/bara,'Color',[16 16 115]/255,'LineWidth',1.5);
+xlabel('V [dm^3]');ylabel('p [bar]');
+xlim([0 0.8]);ylim([0 80]);
+set(gca,'XTick',0:0.1:0.8,'XGrid','on','YGrid','on');
+title(sprintf('pV-diagram, mean of %d cycles',Ncycles))
 subplot(2,1,2)
-loglog(V/dm^3,p(:,iselect)/bara);
-xlabel('V [dm^3]');ylabel('p [bar]');               % Always add axis labels
-xlim([0.02 0.8]);ylim([0.5 50]);
+loglog(V/dm^3,pMeanF/bara,'Color',[16 16 115]/255,'LineWidth',1.5);
+xlabel('V [dm^3]');ylabel('p [bar]');
+xlim([0.02 0.8]);ylim([0.5 80]);
 set(gca,'XTick',[0.02 0.05 0.1 0.2 0.5 0.8],...
-    'YTick',[0.5 1 2 5 10 20 50],'XGrid','on','YGrid','on');        % I like specific axis labels. Matter of taste
-title('pV-diagram (log-log), cycle 10')
+    'YTick',[0.5 1 2 5 10 20 50 80],'XGrid','on','YGrid','on');
+title(sprintf('pV-diagram (log-log), mean of %d cycles',Ncycles))
 %% CA-V diagram
 f3 = figure(3);
 plot(Ca(:,iselect), V/dm^3)
-xlabel('Crank Angle [deg]');ylabel('Volume [bar]');
+xlabel('Crank Angle [deg]');ylabel('Volume [dm^3]');
 title('Crank angle vs. Volume');
-
-
-
 
 %% ===================== Engine and fuel results =====================
 % --- Inputs (change per experiment)
@@ -149,7 +158,7 @@ IMEP  = W/Vd;         dIMEP = dW/Vd;         % [Pa]
 P     = W*RPM/120;                           % indicated power, 4-stroke [W]
 
 % --- Apparent heat release (constant gamma), filtered mean cycle
-pf    = smoothdata(pm, 'sgolay', 21);        % Savitzky-Golay, 21 points = 4.2 deg
+pf    = smoothdata(pm, 'sgolay', 21);        % Savitzky-Golay, 21 points = 4 deg
 dCa   = Cam(2) - Cam(1);
 dpdCa = gradient(pf, dCa);                   % [Pa/deg]
 dVdCa = gradient(Vm, dCa);                   % [m^3/deg]
@@ -225,6 +234,8 @@ S   = Cyl.Stroke;
 cr  = Cyl.CompressionRatio;
 r   = S/2;
 l   = Cyl.ConRod;
+
+
 %-------------------------------------------------------------------------------------------------------
 Ap    = pi/4*B^2;
 Vd    = Ap*S;
